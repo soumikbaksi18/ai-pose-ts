@@ -1,0 +1,38 @@
+.app {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 40px;
+  font-family: 'Segoe UI', sans-serif;
+  text-align: center;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-bottom: 30px;
+}
+
+.btn {
+  padding: 12px 20px;
+  font-size: 16px;
+  border: none;
+  background: #4caf50;
+  color: white;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn.active {
+  background: #2e7d32;
+}
+
+.btn.stop {
+  background: #f44336;
+}
+
+.counter {
+  font-size: 5rem;
+  color: #2c3e50;
+}
