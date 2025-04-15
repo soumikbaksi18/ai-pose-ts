@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import axios from 'axios';
 import './App.css';
+import { Pose, POSE_CONNECTIONS, POSE_LANDMARKS, Results } from '@mediapipe/pose';
+import { drawConnectors, drawLandmarks } from '@mediapipe/drawing_utils';
 
 const exerciseList = [
   'bicep_curl',
@@ -23,71 +24,146 @@ const exerciseNames: Record<string, string> = {
 function App() {
   const [currentExercise, setCurrentExercise] = useState('bicep_curl');
   const [count, setCount] = useState(0);
-  const ws = useRef<WebSocket | null>(null);
+  const [stage, setStage] = useState<'up' | 'down' | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const poseRef = useRef<Pose | null>(null);
 
-  // ✅ Set up WebSocket only ONCE on mount
+
   useEffect(() => {
-    ws.current = new WebSocket(`ws://localhost:8000/ws`);
-    ws.current.onopen = () => console.log('WebSocket connected');
-
-    ws.current.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      setCount(data[currentExercise]?.count || 0);
-    };
-
-    ws.current.onerror = (err) => {
-      console.error('WebSocket error:', err);
-    };
-
-    return () => {
-      ws.current?.close();
-    };
+    const pose = new Pose({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+    });
+    pose.setOptions({
+      modelComplexity: 1,
+      smoothLandmarks: true,
+      enableSegmentation: false,
+      smoothSegmentation: false,
+      minDetectionConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+    pose.onResults(onResults);
+    poseRef.current = pose;
+    startCamera();
   }, []);
 
-  const waitForSocketReady = (): Promise<void> => {
-    return new Promise((resolve, reject) => {
-      const maxWait = 3000;
-      const interval = 50;
-      let waited = 0;
-      const check = () => {
-        if (ws.current?.readyState === WebSocket.OPEN) {
-          resolve();
-        } else if (waited >= maxWait) {
-          reject(new Error("WebSocket connection timed out"));
-        } else {
-          waited += interval;
-          setTimeout(check, interval);
-        }
-      };
-      check();
-    });
+  const startCamera = async () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    video.srcObject = stream;
+    await video.play();
+
+    const process = async () => {
+      if (poseRef.current && video.videoWidth > 0) {
+        await poseRef.current.send({ image: video });
+      }
+      requestAnimationFrame(process);
+    };
+    requestAnimationFrame(process);
   };
 
-  const handleExerciseChange = async (exercise: string) => {
+  const onResults = (results: Results) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    const video = videoRef.current;
+    if (!ctx || !canvas || !video) return;
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    if (results.poseLandmarks) {
+      drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, { color: '#00FF00', lineWidth: 2 });
+      drawLandmarks(ctx, results.poseLandmarks, { color: '#FF0000', lineWidth: 1 });
+      handleExerciseLogic(currentExercise, results.poseLandmarks);
+    }
+  };
+
+  const getAngle = (a: any, b: any, c: any): number => {
+    const radians = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
+    let angle = Math.abs((radians * 180) / Math.PI);
+    if (angle > 180) angle = 360 - angle;
+    return angle;
+  };
+
+  const handleExerciseLogic = (exercise: string, keypoints: any[]) => {
+    const get = (index: number) => keypoints[index];
+    let angle = 0;
+    switch (exercise) {
+      case 'bicep_curl': {
+        const shoulder = get(POSE_LANDMARKS.RIGHT_SHOULDER);
+        const elbow = get(POSE_LANDMARKS.RIGHT_ELBOW);
+        const wrist = get(POSE_LANDMARKS.RIGHT_WRIST);
+        angle = getAngle(shoulder, elbow, wrist);
+        if (angle > 150) setStage('down');
+        if (angle < 40 && stage === 'down') {
+          setStage('up');
+          setCount((prev) => prev + 1);
+        }
+        break;
+      }
+      // case 'squats': {
+      //   const hip = get(POSE_LANDMARKS.RIGHT_HIP);
+      //   const knee = get(POSE_LANDMARKS.RIGHT_KNEE);
+      //   const ankle = get(POSE_LANDMARKS.RIGHT_ANKLE);
+      //   angle = getAngle(hip, knee, ankle);
+      //   if (angle < 90) setStage('down');
+      //   if (angle > 160 && stage === 'down') {
+      //     setStage('up');
+      //     setCount((prev) => prev + 1);
+      //   }
+      //   break;
+      // }
+      case 'pullups': {
+        const shoulder = get(POSE_LANDMARKS.RIGHT_SHOULDER);
+        const elbow = get(POSE_LANDMARKS.RIGHT_ELBOW);
+        const wrist = get(POSE_LANDMARKS.RIGHT_WRIST);
+        angle = getAngle(shoulder, elbow, wrist);
+        if (angle > 160) setStage('down');
+        if (angle < 40 && stage === 'down') {
+          setStage('up');
+          setCount((prev) => prev + 1);
+        }
+        break;
+      }
+      // case 'leg_press': {
+      //   const hip = get(POSE_LANDMARKS.RIGHT_HIP);
+      //   const knee = get(POSE_LANDMARKS.RIGHT_KNEE);
+      //   const ankle = get(POSE_LANDMARKS.RIGHT_ANKLE);
+      //   angle = getAngle(hip, knee, ankle);
+      //   if (angle < 90) setStage('down');
+      //   if (angle > 160 && stage === 'down') {
+      //     setStage('up');
+      //     setCount((prev) => prev + 1);
+      //   }
+      //   break;
+      // }
+      case 'bench_press': {
+        const shoulder = get(POSE_LANDMARKS.RIGHT_SHOULDER);
+        const elbow = get(POSE_LANDMARKS.RIGHT_ELBOW);
+        const wrist = get(POSE_LANDMARKS.RIGHT_WRIST);
+        angle = getAngle(shoulder, elbow, wrist);
+        if (angle > 160) setStage('down');
+        if (angle < 30 && stage === 'down') {
+          setStage('up');
+          setCount((prev) => prev + 1);
+        }
+        break;
+      }
+    }
+  };
+
+  const handleExerciseChange = (exercise: string) => {
     setCurrentExercise(exercise);
     setCount(0);
-    try {
-      await waitForSocketReady();
-      ws.current?.send(JSON.stringify({ exercise }));
-      await axios.post(`http://localhost:8000/select/${exercise}`);
-    } catch (err) {
-      console.error('Failed to send WebSocket message:', err);
-      alert('WebSocket not ready. Please wait a moment and try again!');
-    }
-  };
-
-  const handleStop = async () => {
-    try {
-      const res = await axios.post(`http://localhost:8000/stop`);
-      alert(`Stopped! Final count: ${count} | Server says: ${res.data.message}`);
-    } catch (err) {
-      alert('Failed to stop tracking.');
-    }
+    setStage(null);
   };
 
   return (
     <div className="app">
-      <h1>🏋️ Exercise Tracker</h1>
+      <h1>🏋️ Pose Tracker (Frontend Only with MediaPipe)</h1>
       <div className="controls">
         {exerciseList.map((ex) => (
           <button
@@ -98,12 +174,11 @@ function App() {
             {exerciseNames[ex]}
           </button>
         ))}
-        <button className="btn stop" onClick={handleStop}>
-          Stop
-        </button>
       </div>
       <h2>{exerciseNames[currentExercise]}</h2>
-      <div className="counter">{count}</div>
+      <div className="counter">Reps: {count}</div>
+      <video ref={videoRef} className="video" hidden muted></video>
+      <canvas ref={canvasRef} className="canvas" />
     </div>
   );
 }
