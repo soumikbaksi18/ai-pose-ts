@@ -7,8 +7,6 @@ const exerciseList = [
   'bicep_curl',
   'pushup',
   'pullups',
-  'squats',
-  'leg_press',
   'bench_press'
 ];
 
@@ -16,19 +14,16 @@ const exerciseNames: Record<string, string> = {
   bicep_curl: 'Bicep Curl',
   pushup: 'Pushup',
   pullups: 'Pullups',
-  squats: 'Squats',
-  leg_press: 'Leg Press',
   bench_press: 'Bench Press'
 };
 
 function App() {
   const [currentExercise, setCurrentExercise] = useState('bicep_curl');
   const [count, setCount] = useState(0);
-  const [stage, setStage] = useState<'up' | 'down' | null>(null);
+  const stageRef = useRef<'up' | 'down' | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const poseRef = useRef<Pose | null>(null);
-
 
   useEffect(() => {
     const pose = new Pose({
@@ -77,7 +72,7 @@ function App() {
     if (results.poseLandmarks) {
       drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, { color: '#00FF00', lineWidth: 2 });
       drawLandmarks(ctx, results.poseLandmarks, { color: '#FF0000', lineWidth: 1 });
-      handleExerciseLogic(currentExercise, results.poseLandmarks);
+      handleExerciseLogic(currentExercise, results.poseLandmarks, ctx);
     }
   };
 
@@ -88,7 +83,7 @@ function App() {
     return angle;
   };
 
-  const handleExerciseLogic = (exercise: string, keypoints: any[]) => {
+  const handleExerciseLogic = (exercise: string, keypoints: any[], ctx: CanvasRenderingContext2D) => {
     const get = (index: number) => keypoints[index];
     let angle = 0;
     switch (exercise) {
@@ -97,57 +92,38 @@ function App() {
         const elbow = get(POSE_LANDMARKS.RIGHT_ELBOW);
         const wrist = get(POSE_LANDMARKS.RIGHT_WRIST);
         angle = getAngle(shoulder, elbow, wrist);
-        if (angle > 150) setStage('down');
-        if (angle < 40 && stage === 'down') {
-          setStage('up');
+
+        ctx.fillStyle = 'yellow';
+        ctx.font = '20px Arial';
+        ctx.fillText(`Angle: ${Math.round(angle)}`, elbow.x * ctx.canvas.width + 10, elbow.y * ctx.canvas.height - 10);
+
+        if (angle > 150) stageRef.current = 'down';
+        if (angle < 40 && stageRef.current === 'down') {
+          stageRef.current = 'up';
           setCount((prev) => prev + 1);
         }
         break;
       }
-      // case 'squats': {
-      //   const hip = get(POSE_LANDMARKS.RIGHT_HIP);
-      //   const knee = get(POSE_LANDMARKS.RIGHT_KNEE);
-      //   const ankle = get(POSE_LANDMARKS.RIGHT_ANKLE);
-      //   angle = getAngle(hip, knee, ankle);
-      //   if (angle < 90) setStage('down');
-      //   if (angle > 160 && stage === 'down') {
-      //     setStage('up');
-      //     setCount((prev) => prev + 1);
-      //   }
-      //   break;
-      // }
       case 'pullups': {
         const shoulder = get(POSE_LANDMARKS.RIGHT_SHOULDER);
         const elbow = get(POSE_LANDMARKS.RIGHT_ELBOW);
         const wrist = get(POSE_LANDMARKS.RIGHT_WRIST);
         angle = getAngle(shoulder, elbow, wrist);
-        if (angle > 160) setStage('down');
-        if (angle < 40 && stage === 'down') {
-          setStage('up');
+        if (angle > 160) stageRef.current = 'down';
+        if (angle < 40 && stageRef.current === 'down') {
+          stageRef.current = 'up';
           setCount((prev) => prev + 1);
         }
         break;
       }
-      // case 'leg_press': {
-      //   const hip = get(POSE_LANDMARKS.RIGHT_HIP);
-      //   const knee = get(POSE_LANDMARKS.RIGHT_KNEE);
-      //   const ankle = get(POSE_LANDMARKS.RIGHT_ANKLE);
-      //   angle = getAngle(hip, knee, ankle);
-      //   if (angle < 90) setStage('down');
-      //   if (angle > 160 && stage === 'down') {
-      //     setStage('up');
-      //     setCount((prev) => prev + 1);
-      //   }
-      //   break;
-      // }
       case 'bench_press': {
         const shoulder = get(POSE_LANDMARKS.RIGHT_SHOULDER);
         const elbow = get(POSE_LANDMARKS.RIGHT_ELBOW);
         const wrist = get(POSE_LANDMARKS.RIGHT_WRIST);
         angle = getAngle(shoulder, elbow, wrist);
-        if (angle > 160) setStage('down');
-        if (angle < 30 && stage === 'down') {
-          setStage('up');
+        if (angle > 160) stageRef.current = 'down';
+        if (angle < 30 && stageRef.current === 'down') {
+          stageRef.current = 'up';
           setCount((prev) => prev + 1);
         }
         break;
@@ -158,7 +134,7 @@ function App() {
   const handleExerciseChange = (exercise: string) => {
     setCurrentExercise(exercise);
     setCount(0);
-    setStage(null);
+    stageRef.current = null;
   };
 
   return (
